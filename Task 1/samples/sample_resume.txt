@@ -1,0 +1,44 @@
+ANANYA SHARMA
+Senior Applied AI & Python Engineer
+Bengaluru, Karnataka, India | +91 98201 44519 | ananya.sharma.ai@example.com
+Links: https://github.com/ananyasharma-ai | https://linkedin.com/in/ananyasharma-ml
+
+PROFESSIONAL PROFILE
+Applied GenAI and backend engineer with 4.5 years of experience architecting production RAG pipelines,
+structured LLM extraction systems, and low-latency FastAPI services. Passionate about reliable AI
+tooling, strict schema validation, and MLOps observability.
+
+CORE COMPETENCIES
+Technical: Python, FastAPI, Pydantic, LangChain, Google Gemini API, OpenAI API, PostgreSQL, Docker,
+           Kubernetes, Redis, PyTorch, HuggingFace Transformers, GitHub Actions
+Soft Skills: Cross-functional Technical Leadership, Architecture Reviews, Mentoring
+Languages: English (Fluent), Hindi (Native), Kannada (Conversational)
+
+EXPERIENCE
+Lead GenAI Engineer | Veridian Data Systems | Bengaluru, India | May 2024 - Present
+- Designed a Pydantic-enforced Gemini & OpenAI extraction pipeline processing 45,000+ vendor invoices/month at 99.2% schema compliance.
+- Reduced LLM inference cost by 38% via prompt compression, semantic caching in Redis, and model routing.
+- Mentored a team of 4 junior Python engineers through weekly code and system design reviews.
+
+Machine Learning Engineer | CloudPulse Analytics | Hyderabad, India | Jul 2022 - Apr 2024
+- Built FastAPI microservices for asynchronous PDF ingestion, OCR post-processing, and vector indexing.
+- Implemented automated evaluation suites measuring JSON extraction precision and recall across 1,200 test docs.
+
+Software Engineer Intern | Datheon Labs | Remote | Jan 2022 - Jun 2022
+- Prototyped parameterized prompt templates and few-shot evaluators in Python 3 for resume screening.
+
+EDUCATION
+B.E. in Computer Science and Engineering | RV College of Engineering, Bengaluru | 2022 | CGPA: 9.12 / 10
+
+SELECTED PROJECTS
+1. StrictJSON Extractor (https://github.com/ananyasharma-ai/strictjson)
+   Open-source validation wrapper around Gemini & OpenAI with automatic error-guided retry loops.
+   Stack: Python, Pydantic v2, FastAPI, Google Generative AI SDK
+
+2. FinDoc Auditor
+   Multi-currency invoice reconciliation engine detecting line-item math mismatches.
+   Stack: Python, pypdf, PostgreSQL, Docker
+
+CERTIFICATIONS
+- Google Cloud Certified Professional Machine Learning Engineer
+- DeepLearning.AI Generative AI with Large Language Models

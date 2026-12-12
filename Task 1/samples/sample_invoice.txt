@@ -1,0 +1,32 @@
+ACME INFRASTRUCTURE & CLOUD SERVICES LLC
+742 Evergreen Terrace, Suite 900, Austin, TX 78701 | Tel: +1 (512) 555-0194
+Email: ar@acmecloud.io | Tax ID / EIN: 74-8829103
+----------------------------------------------------------------------
+TAX INVOICE # INV-2026-0891
+PO Reference: PO-NTX-4412
+Issued On: March 14, 2026          Payment Due: April 13, 2026
+Currency: USD                      Terms: Net 30 Days
+
+BILLED TO:
+NexaTech Analytics Corp.
+Attn: Priya Nair (VP Finance)
+221B Baker Industrial Park, Seattle, WA 98101
+ap@nexatech.ai | VAT/Tax ID: WA-991204
+
+SUMMARY OF CHARGES:
+1. Managed Kubernetes Cluster (Production, 3 Nodes)
+   Qty: 3   Unit Rate: $1,250.00   Tax: 8.25%   Line Total: $3,750.00
+2. LLM Inference Gateway - Dedicated GPU Quota (40M tokens)
+   Qty: 2   Unit Rate: $640.00     Tax: 8.25%   Line Total: $1,280.00
+3. Security & SOC2 Compliance Audit Package
+   Qty: 1   Unit Rate: $950.00     Tax: 0%      Line Total: $950.00
+
+Subtotal: $5,980.00
+Enterprise Loyalty Discount: -$250.00
+Estimated Sales Tax: $414.98
+Expedited Hardware Token Shipping: $35.00
+======================================================================
+TOTAL AMOUNT DUE: $6,179.98
+======================================================================
+Remittance: ACH Routing 021000021 / Account 8840192231 (Silicon Valley Commercial Bank)
+Notes: Please quote INV-2026-0891 on wire reference. Late fee 1.5% monthly after due date.

@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Structured LLM Prompt Pipeline &amp; JSON Extractor</title>
+  <link rel="stylesheet" href="{{ root_path | default('') }}/static/styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="top-header">
+      <div class="header-left">
+        <p class="eyebrow">Datheon Internship · Task 1</p>
+        <h1>Structured LLM Prompt Pipeline &amp; JSON Extractor</h1>
+        <p class="subtitle">
+          Parameterized few-shot prompt templates with strict Pydantic v2 schema validation for invoices and resumes.
+        </p>
+      </div>
+      <div class="header-status">
+        <span class="status-item">
+          <span id="geminiDot" class="status-dot {% if provider_status.gemini %}dot-ready{% else %}dot-unset{% endif %}"></span>
+          Gemini Env Key: <strong id="geminiStatusText">{{ "Configured" if provider_status.gemini else "Not Set" }}</strong>
+        </span>
+        <span class="status-item">
+          <span id="openaiDot" class="status-dot {% if provider_status.openai %}dot-ready{% else %}dot-unset{% endif %}"></span>
+          OpenAI Env Key: <strong id="openaiStatusText">{{ "Configured" if provider_status.openai else "Not Set" }}</strong>
+        </span>
+        <span class="status-item">
+          <span class="status-dot dot-ready"></span>
+          Offline Parser Mode: <strong>Ready</strong>
+        </span>
+        <button type="button" class="btn btn-secondary btn-sm" id="toggleKeysBtn">
+          Configure .env Keys
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Pure-White .env Key Configuration Panel -->
+    <section id="envKeysPanel" class="env-panel hidden" aria-label="Configure Environment API Keys">
+      <div class="env-panel-head">
+        <div>
+          <h3>Configure <code>.env</code> API Keys</h3>
+          <p>Save your Google Gemini and/or OpenAI keys directly to <code>Task 1/.env</code> for immediate use.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="closeKeysBtn">Close</button>
+      </div>
+      <div class="env-grid">
+        <div class="field-group">
+          <label for="envGeminiKey">GEMINI_API_KEY</label>
+          <input id="envGeminiKey" type="password" autocomplete="off" placeholder="AIza... (leave blank to clear or keep unset)" />
+        </div>
+        <div class="field-group">
+          <label for="envOpenaiKey">OPENAI_API_KEY</label>
+          <input id="envOpenaiKey" type="password" autocomplete="off" placeholder="sk-... (leave blank to clear or keep unset)" />
+        </div>
+        <div class="env-actions">
+          <button type="button" class="btn btn-primary" id="saveEnvKeysBtn">Save to .env</button>
+        </div>
+      </div>
+      <p id="envSaveMsg" class="env-msg hidden"></p>
+    </section>
+
+    <main class="workspace-grid">
+      <!-- Left Panel: Input & Pipeline Settings -->
+      <section class="panel" aria-label="Pipeline Configuration and Document Input">
+        <div class="panel-header">
+          <h2>1. Input &amp; Prompt Parameters</h2>
+          <div class="sample-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="loadInvoiceBtn">Load Sample Invoice</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="loadResumeBtn">Load Sample Resume</button>
+          </div>
+        </div>
+
+        <form id="extractForm" class="stack-form">
+          <div class="field-row">
+            <div class="field-group">
+              <label for="documentType">Document Schema</label>
+              <select id="documentType" name="document_type">
+                <option value="invoice" selected>Invoice (InvoiceSchema)</option>
+                <option value="resume">Resume / CV (ResumeSchema)</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="provider">Extraction Mode / Provider</label>
+              <select id="provider" name="provider">
+                <option value="gemini" {% if default_provider == "gemini" %}selected{% endif %}>1. Google Gemini (google-generativeai)</option>
+                <option value="openai" {% if default_provider == "openai" %}selected{% endif %}>2. OpenAI (Chat Completions)</option>
+                <option value="local" {% if default_provider == "local" %}selected{% endif %}>3. Local Rule-Based Parser (Offline / No API Key)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="model">Model / Engine Name</label>
+              <input
+                id="model"
+                name="model"
+                type="text"
+                value="{{ default_models[default_provider] }}"
+                placeholder="e.g., gemini-2.5-flash, gpt-4o-mini, or deterministic-regex-v1"
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="apiKey">Session API Key Override (optional)</label>
+              <input
+                id="apiKey"
+                name="api_key"
+                type="password"
+                autocomplete="off"
+                placeholder="Optional one-off key if not saved in .env"
+              />
+            </div>
+          </div>
+
+          <div class="field-row field-row-options">
+            <label class="checkbox-label">
+              <input type="checkbox" id="includeFewShot" name="include_few_shot" checked />
+              <span>Include Few-Shot Examples in Prompt</span>
+            </label>
+
+            <div class="inline-field">
+              <label for="maxRetries">Validation Retries</label>
+              <select id="maxRetries" name="max_retries">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="customInstructions">Custom Extraction Instructions (optional)</label>
+            <input
+              id="customInstructions"
+              name="custom_instructions"
+              type="text"
+              placeholder="e.g., Convert all dates strictly to YYYY-MM-DD and normalize phone numbers."
+            />
+          </div>
+
+          <div class="field-group">
+            <div class="label-row">
+              <label for="documentText">Unstructured Document Text</label>
+              <label for="fileUpload" class="file-trigger">Upload .txt / .pdf</label>
+              <input id="fileUpload" name="file" type="file" accept=".txt,.md,.csv,.pdf" hidden />
+            </div>
+            <div id="fileBadge" class="file-badge hidden">
+              <span id="fileNameLabel"></span>
+              <button type="button" id="clearFileBtn" class="link-btn">Remove</button>
+            </div>
+            <textarea
+              id="documentText"
+              name="document_text"
+              rows="14"
+              placeholder="Paste raw invoice or resume text here, or load a sample above..."
+            >{{ sample_invoice }}</textarea>
+          </div>
+
+          <div class="action-bar">
+            <button type="submit" class="btn btn-primary" id="extractBtn">
+              Extract Validated JSON
+            </button>
+            <button type="button" class="btn btn-secondary" id="previewPromptBtn">
+              Preview Prompt &amp; Schema
+            </button>
+            <button type="button" class="btn btn-secondary" id="clearTextBtn">
+              Clear
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Panel: Validated Output & Inspection -->
+      <section class="panel" aria-label="Validated Output and Inspection">
+        <div class="panel-header">
+          <h2>2. Validated Output</h2>
+          <div class="output-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="copyJsonBtn" disabled>Copy JSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="downloadJsonBtn" disabled>Download .json</button>
+          </div>
+        </div>
+
+        <div id="metaBar" class="meta-bar">
+          <span>Status: <strong id="metaStatus">Ready</strong></span>
+          <span>Schema: <strong id="metaSchema">InvoiceSchema</strong></span>
+          <span>Attempts: <strong id="metaAttempts">—</strong></span>
+          <span>Latency: <strong id="metaLatency">—</strong></span>
+        </div>
+
+        <div id="alertBox" class="alert-box hidden" role="alert"></div>
+
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="jsonTab">Validated JSON</button>
+          <button type="button" class="tab-btn" data-tab="summaryTab">Structured View</button>
+          <button type="button" class="tab-btn" data-tab="promptTab">Rendered Prompt</button>
+          <button type="button" class="tab-btn" data-tab="schemaTab">Pydantic Schema</button>
+        </div>
+
+        <div id="jsonTab" class="tab-panel active">
+          <pre id="jsonOutput" class="code-box">{
+  "message": "Click 'Extract Validated JSON' to extract & validate using the selected mode (works immediately in Offline Parser Mode, or configure Gemini/OpenAI .env keys above)."
+}</pre>
+        </div>
+
+        <div id="summaryTab" class="tab-panel">
+          <div id="summaryContainer" class="summary-empty">
+            No extracted record yet. Run extraction to view structured fields and line items.
+          </div>
+        </div>
+
+        <div id="promptTab" class="tab-panel">
+          <pre id="promptOutput" class="code-box">Click "Preview Prompt &amp; Schema" or run extraction to inspect the parameterized few-shot prompt.</pre>
+        </div>
+
+        <div id="schemaTab" class="tab-panel">
+          <pre id="schemaOutput" class="code-box">Click "Preview Prompt &amp; Schema" to inspect the Pydantic v2 JSON Schema.</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const API_BASE = {{ (root_path | default('')) | tojson }};
+    const SAMPLE_INVOICE = {{ sample_invoice | tojson }};
+    const SAMPLE_RESUME = {{ sample_resume | tojson }};
+    const DEFAULT_MODELS = {{ default_models | tojson }};
+
+    const form = document.getElementById("extractForm");
+    const docTypeEl = document.getElementById("documentType");
+    const providerEl = document.getElementById("provider");
+    const modelEl = document.getElementById("model");
+    const docTextEl = document.getElementById("documentText");
+    const fileUploadEl = document.getElementById("fileUpload");
+    const fileBadgeEl = document.getElementById("fileBadge");
+    const fileNameLabelEl = document.getElementById("fileNameLabel");
+    const clearFileBtn = document.getElementById("clearFileBtn");
+    const extractBtn = document.getElementById("extractBtn");
+    const previewPromptBtn = document.getElementById("previewPromptBtn");
+    const copyJsonBtn = document.getElementById("copyJsonBtn");
+    const downloadJsonBtn = document.getElementById("downloadJsonBtn");
+    const clearTextBtn = document.getElementById("clearTextBtn");
+
+    const envKeysPanel = document.getElementById("envKeysPanel");
+    const toggleKeysBtn = document.getElementById("toggleKeysBtn");
+    const closeKeysBtn = document.getElementById("closeKeysBtn");
+    const saveEnvKeysBtn = document.getElementById("saveEnvKeysBtn");
+    const envGeminiKeyEl = document.getElementById("envGeminiKey");
+    const envOpenaiKeyEl = document.getElementById("envOpenaiKey");
+    const envSaveMsg = document.getElementById("envSaveMsg");
+    const geminiDot = document.getElementById("geminiDot");
+    const openaiDot = document.getElementById("openaiDot");
+    const geminiStatusText = document.getElementById("geminiStatusText");
+    const openaiStatusText = document.getElementById("openaiStatusText");
+
+    const alertBox = document.getElementById("alertBox");
+    const jsonOutput = document.getElementById("jsonOutput");
+    const promptOutput = document.getElementById("promptOutput");
+    const schemaOutput = document.getElementById("schemaOutput");
+    const summaryContainer = document.getElementById("summaryContainer");
+
+    const metaStatus = document.getElementById("metaStatus");
+    const metaSchema = document.getElementById("metaSchema");
+    const metaAttempts = document.getElementById("metaAttempts");
+    const metaLatency = document.getElementById("metaLatency");
+
+    let latestExtractedData = null;
+
+    toggleKeysBtn.addEventListener("click", () => {
+      envKeysPanel.classList.toggle("hidden");
+    });
+
+    closeKeysBtn.addEventListener("click", () => {
+      envKeysPanel.classList.add("hidden");
+    });
+
+    function updateProviderBadges(status) {
+      geminiDot.classList.toggle("dot-ready", Boolean(status.gemini));
+      geminiDot.classList.toggle("dot-unset", !status.gemini);
+      geminiStatusText.textContent = status.gemini ? "Configured" : "Not Set";
+
+      openaiDot.classList.toggle("dot-ready", Boolean(status.openai));
+      openaiDot.classList.toggle("dot-unset", !status.openai);
+      openaiStatusText.textContent = status.openai ? "Configured" : "Not Set";
+    }
+
+    saveEnvKeysBtn.addEventListener("click", async () => {
+      saveEnvKeysBtn.disabled = true;
+      envSaveMsg.classList.add("hidden");
+      try {
+        const response = await fetch(`${API_BASE}/api/config/keys`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gemini_api_key: envGeminiKeyEl.value,
+            openai_api_key: envOpenaiKeyEl.value,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || "Failed to save .env keys.");
+        }
+        updateProviderBadges(payload.providers_configured);
+        if (payload.recommended_provider) {
+          providerEl.value = payload.recommended_provider;
+          modelEl.value = DEFAULT_MODELS[payload.recommended_provider] || "";
+        }
+        envSaveMsg.textContent = "Saved keys to Task 1/.env and reloaded configuration.";
+        envSaveMsg.classList.remove("hidden");
+      } catch (err) {
+        envSaveMsg.textContent = err.message;
+        envSaveMsg.classList.remove("hidden");
+      } finally {
+        saveEnvKeysBtn.disabled = false;
+      }
+    });
+
+    function showAlert(message, isError = true) {
+      alertBox.textContent = message;
+      alertBox.classList.remove("hidden");
+      alertBox.classList.toggle("alert-error", isError);
+      alertBox.classList.toggle("alert-info", !isError);
+    }
+
+    function hideAlert() {
+      alertBox.classList.add("hidden");
+      alertBox.textContent = "";
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tab === tabId);
+      });
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === tabId);
+      });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    providerEl.addEventListener("change", () => {
+      const chosen = providerEl.value;
+      modelEl.value = DEFAULT_MODELS[chosen] || "";
+    });
+
+    docTypeEl.addEventListener("change", () => {
+      metaSchema.textContent = docTypeEl.value === "invoice" ? "InvoiceSchema" : "ResumeSchema";
+    });
+
+    document.getElementById("loadInvoiceBtn").addEventListener("click", () => {
+      docTypeEl.value = "invoice";
+      metaSchema.textContent = "InvoiceSchema";
+      docTextEl.value = SAMPLE_INVOICE;
+      clearUploadedFile();
+      hideAlert();
+    });
+
+    document.getElementById("loadResumeBtn").addEventListener("click", () => {
+      docTypeEl.value = "resume";
+      metaSchema.textContent = "ResumeSchema";
+      docTextEl.value = SAMPLE_RESUME;
+      clearUploadedFile();
+      hideAlert();
+    });
+
+    clearTextBtn.addEventListener("click", () => {
+      docTextEl.value = "";
+      clearUploadedFile();
+      hideAlert();
+    });
+
+    function clearUploadedFile() {
+      fileUploadEl.value = "";
+      fileBadgeEl.classList.add("hidden");
+      fileNameLabelEl.textContent = "";
+    }
+
+    fileUploadEl.addEventListener("change", () => {
+      const file = fileUploadEl.files[0];
+      if (file) {
+        fileNameLabelEl.textContent = `Attached file: ${file.name} (${Math.ceil(file.size / 1024)} KB)`;
+        fileBadgeEl.classList.remove("hidden");
+      } else {
+        clearUploadedFile();
+      }
+    });
+
+    clearFileBtn.addEventListener("click", clearUploadedFile);
+
+    function escapeHtml(value) {
+      return String(value ?? "—")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderStructuredSummary(data) {
+      if (!data) {
+        summaryContainer.className = "summary-empty";
+        summaryContainer.textContent = "No extracted record yet.";
+        return;
+      }
+
+      summaryContainer.className = "summary-view";
+      if (data.document_type === "invoice") {
+        const rows = (data.line_items || [])
+          .map(
+            (item) => `
+            <tr>
+              <td>${escapeHtml(item.description)}</td>
+              <td class="num">${escapeHtml(item.quantity)}</td>
+              <td class="num">${escapeHtml(item.unit_price)}</td>
+              <td class="num">${escapeHtml(item.line_total)}</td>
+            </tr>`
+          )
+          .join("");
+
+        summaryContainer.innerHTML = `
+          <div class="kv-grid">
+            <div><span class="kv-label">Invoice #</span><strong>${escapeHtml(data.invoice_number)}</strong></div>
+            <div><span class="kv-label">Issue Date</span><strong>${escapeHtml(data.issue_date)}</strong></div>
+            <div><span class="kv-label">Due Date</span><strong>${escapeHtml(data.due_date)}</strong></div>
+            <div><span class="kv-label">Currency</span><strong>${escapeHtml(data.currency)}</strong></div>
+            <div><span class="kv-label">Vendor</span><strong>${escapeHtml(data.vendor?.name)}</strong></div>
+            <div><span class="kv-label">Bill To</span><strong>${escapeHtml(data.bill_to?.name)}</strong></div>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr><th>Description</th><th class="num">Qty</th><th class="num">Unit Price</th><th class="num">Line Total</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <div class="totals-box">
+            <div><span>Subtotal</span><strong>${escapeHtml(data.currency)} ${escapeHtml(data.subtotal)}</strong></div>
+            <div><span>Discount</span><strong>${escapeHtml(data.currency)} ${escapeHtml(data.discount_amount)}</strong></div>
+            <div><span>Tax</span><strong>${escapeHtml(data.currency)} ${escapeHtml(data.tax_amount)}</strong></div>
+            <div><span>Shipping</span><strong>${escapeHtml(data.currency)} ${escapeHtml(data.shipping_amount)}</strong></div>
+            <div class="total-final"><span>Total Amount</span><strong>${escapeHtml(data.currency)} ${escapeHtml(data.total_amount)}</strong></div>
+          </div>
+        `;
+      } else {
+        const expItems = (data.experience || [])
+          .map(
+            (e) => `
+            <div class="resume-block">
+              <div class="resume-block-head">
+                <strong>${escapeHtml(e.role)} · ${escapeHtml(e.company)}</strong>
+                <span>${escapeHtml(e.start_date)} – ${escapeHtml(e.end_date)}</span>
+              </div>
+              <ul>${(e.highlights || []).map((h) => `<li>${escapeHtml(h)}</li>`).join("")}</ul>
+            </div>`
+          )
+          .join("");
+
+        const eduItems = (data.education || [])
+          .map(
+            (ed) => `<li><strong>${escapeHtml(ed.degree)}</strong> ${ed.field_of_study ? "in " + escapeHtml(ed.field_of_study) : ""} — ${escapeHtml(ed.institution)} (${escapeHtml(ed.graduation_year)})</li>`
+          )
+          .join("");
+
+        const techSkills = (data.skills?.technical || []).map((s) => `<span class="tag">${escapeHtml(s)}</span>`).join("");
+
+        summaryContainer.innerHTML = `
+          <div class="kv-grid">
+            <div><span class="kv-label">Candidate</span><strong>${escapeHtml(data.full_name)}</strong></div>
+            <div><span class="kv-label">Headline</span><strong>${escapeHtml(data.headline)}</strong></div>
+            <div><span class="kv-label">Email</span><strong>${escapeHtml(data.email)}</strong></div>
+            <div><span class="kv-label">Location</span><strong>${escapeHtml(data.location)}</strong></div>
+            <div><span class="kv-label">Experience</span><strong>${escapeHtml(data.total_experience_years)} yrs</strong></div>
+          </div>
+          <h3>Technical Skills</h3>
+          <div class="tag-list">${techSkills || "<span>—</span>"}</div>
+          <h3>Experience</h3>
+          ${expItems || "<p>No experience entries extracted.</p>"}
+          <h3>Education</h3>
+          <ul>${eduItems || "<li>—</li>"}</ul>
+        `;
+      }
+    }
+
+    async function previewPromptAndSchema() {
+      hideAlert();
+      previewPromptBtn.disabled = true;
+      try {
+        const response = await fetch(`${API_BASE}/api/preview-prompt`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            document_type: docTypeEl.value,
+            document_text: docTextEl.value,
+            include_few_shot: document.getElementById("includeFewShot").checked,
+            custom_instructions: document.getElementById("customInstructions").value,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || "Failed to render prompt preview.");
+        }
+        promptOutput.textContent = payload.prompt;
+        schemaOutput.textContent = JSON.stringify(payload.json_schema, null, 2);
+        metaSchema.textContent = payload.schema_name;
+        metaStatus.textContent = "Prompt Preview Ready";
+        switchTab("promptTab");
+      } catch (err) {
+        showAlert(err.message);
+      } finally {
+        previewPromptBtn.disabled = false;
+      }
+    }
+
+    previewPromptBtn.addEventListener("click", previewPromptAndSchema);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      hideAlert();
+      extractBtn.disabled = true;
+      extractBtn.textContent = "Extracting & Validating...";
+      metaStatus.textContent = "Running Pipeline...";
+
+      try {
+        const formData = new FormData(form);
+        formData.set("include_few_shot", document.getElementById("includeFewShot").checked ? "true" : "false");
+
+        const response = await fetch(`${API_BASE}/api/extract`, {
+          method: "POST",
+          body: formData,
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || "Extraction failed.");
+        }
+
+        latestExtractedData = payload.data;
+        jsonOutput.textContent = JSON.stringify(payload.data, null, 2);
+        promptOutput.textContent = payload.prompt;
+        metaStatus.textContent = `Validated (${payload.provider} / ${payload.model})`;
+        metaSchema.textContent = payload.schema_name;
+        metaAttempts.textContent = String(payload.attempts);
+        metaLatency.textContent = `${payload.elapsed_ms} ms`;
+
+        renderStructuredSummary(payload.data);
+        copyJsonBtn.disabled = false;
+        downloadJsonBtn.disabled = false;
+        switchTab("jsonTab");
+      } catch (err) {
+        metaStatus.textContent = "Error";
+        showAlert(err.message);
+      } finally {
+        extractBtn.disabled = false;
+        extractBtn.textContent = "Extract Validated JSON";
+      }
+    });
+
+    copyJsonBtn.addEventListener("click", async () => {
+      if (!latestExtractedData) return;
+      await navigator.clipboard.writeText(JSON.stringify(latestExtractedData, null, 2));
+      const original = copyJsonBtn.textContent;
+      copyJsonBtn.textContent = "Copied";
+      setTimeout(() => {
+        copyJsonBtn.textContent = original;
+      }, 1500);
+    });
+
+    downloadJsonBtn.addEventListener("click", () => {
+      if (!latestExtractedData) return;
+      const blob = new Blob([JSON.stringify(latestExtractedData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${docTypeEl.value}_validated.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>

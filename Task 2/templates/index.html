@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Document Q&amp;A Assistant — RAG &amp; Vector Citations</title>
+  <link rel="stylesheet" href="{{ root_path | default('') }}/static/styles.css" />
+</head>
+<body>
+  <div class="workbench">
+    <header class="masthead">
+      <div class="masthead-title">
+        <span class="kicker">Datheon Internship · Task 2 · LangChain &amp; FAISS</span>
+        <h1>Customer Document Q&amp;A Workbench</h1>
+        <p class="lead">
+          Recursive text chunking, dense vector indexing in FAISS, and strictly grounded answers with page citations.
+        </p>
+      </div>
+      <div class="masthead-stats" id="mastheadStats">
+        <div class="stat-cell">
+          <span class="stat-label">Documents</span>
+          <strong id="statDocs">{{ index_stats.document_count }}</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">FAISS Chunks</span>
+          <strong id="statChunks">{{ index_stats.chunk_count }}</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Vector Dim</span>
+          <strong id="statDim">{{ index_stats.dimension }}</strong>
+        </div>
+      </div>
+    </header>
+
+    <div class="split-layout">
+      <!-- Left Column: Document Corpus & Chunking Controls -->
+      <aside class="corpus-pane" aria-label="Customer Documents and Vector Index">
+        <section class="card">
+          <div class="card-head">
+            <h2>1. Customer Documents</h2>
+            <button type="button" class="btn-outline btn-xs" id="clearIndexBtn">Clear Index</button>
+          </div>
+
+          <div class="sample-strip">
+            <button type="button" class="btn-outline btn-sm" id="loadSlaPdfBtn">
+              Load Sample SLA PDF (4 pages)
+            </button>
+            <button type="button" class="btn-outline btn-sm" id="loadFaqBtn">
+              Load Billing &amp; Security FAQ
+            </button>
+          </div>
+
+          <form id="ingestForm" class="ingest-form">
+            <label for="fileInput" class="drop-box">
+              <span class="drop-title">Upload Customer PDF, DOCX, TXT, or MD</span>
+              <span class="drop-sub" id="selectedFilesText">Click to select one or more custom documents</span>
+              <input id="fileInput" name="files" type="file" accept=".pdf,.docx,.txt,.md,.csv" multiple hidden />
+            </label>
+
+            <div class="param-grid">
+              <div class="field">
+                <label for="chunkSize">Chunk Size</label>
+                <input id="chunkSize" name="chunk_size" type="number" min="150" max="2000" value="500" />
+              </div>
+              <div class="field">
+                <label for="chunkOverlap">Overlap</label>
+                <input id="chunkOverlap" name="chunk_overlap" type="number" min="0" max="600" value="100" />
+              </div>
+              <div class="field">
+                <label for="topK">Top-K</label>
+                <input id="topK" name="top_k" type="number" min="1" max="10" value="4" />
+              </div>
+            </div>
+
+            <div class="ingest-footer">
+              <label class="check-row">
+                <input type="checkbox" id="replaceExisting" name="replace_existing" />
+                <span>Replace existing index on upload</span>
+              </label>
+              <button type="submit" class="btn-solid" id="ingestBtn">Index Uploaded Files</button>
+            </div>
+          </form>
+
+          <div id="ingestStatus" class="notice hidden"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Indexed Sources</h2>
+            <button type="button" class="btn-outline btn-xs" id="toggleChunksBtn">Inspect Chunks</button>
+          </div>
+          <ul id="indexedDocList" class="doc-list">
+            {% if index_stats.documents %}
+              {% for d in index_stats.documents %}
+                <li>
+                  <span class="doc-name">{{ d.source }}</span>
+                  <span class="doc-pages">Pages: {{ d.pages_indexed | join(", ") }}</span>
+                </li>
+              {% endfor %}
+            {% else %}
+              <li class="empty-li">No documents indexed yet.</li>
+            {% endif %}
+          </ul>
+
+          <div id="chunksDrawer" class="chunks-drawer hidden">
+            <div class="drawer-note">RecursiveCharacterTextSplitter chunks stored in FAISS:</div>
+            <div id="chunksList" class="chunks-list"></div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Grounded Question & Answering -->
+      <section class="qa-pane" aria-label="Grounded Document Question Answering">
+        <div class="card qa-card">
+          <div class="card-head">
+            <h2>2. Ask Customer Documents</h2>
+            <div class="mode-badges">
+              <span class="badge">Answer Engine:
+                <strong id="activeProviderLabel">{{ default_provider }}</strong>
+              </span>
+            </div>
+          </div>
+
+          <form id="askForm" class="ask-form">
+            <div class="engine-row">
+              <div class="field">
+                <label for="providerSelect">Retrieval &amp; Answer Mode</label>
+                <select id="providerSelect" name="provider">
+                  <option value="local" {% if default_provider == "local" %}selected{% endif %}>Local FAISS RAG (Offline / No API Key)</option>
+                  <option value="gemini" {% if default_provider == "gemini" %}selected{% endif %}>Google Gemini + FAISS RetrievalQA</option>
+                  <option value="openai" {% if default_provider == "openai" %}selected{% endif %}>OpenAI + FAISS RetrievalQA</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="modelInput">Model / Synthesizer</label>
+                <input id="modelInput" name="model" type="text" value="{{ default_models[default_provider] }}" />
+              </div>
+            </div>
+
+            <div class="prompt-chips" aria-label="Suggested customer questions">
+              <button type="button" class="chip" data-q="What is the monthly uptime guarantee and what service credits apply?">Uptime SLA &amp; credits</button>
+              <button type="button" class="chip" data-q="What is the initial response SLA for P1 critical outages and who does it escalate to?">P1 response &amp; escalation</button>
+              <button type="button" class="chip" data-q="How many calendar days do annual customers have to request a full refund?">Refund window</button>
+              <button type="button" class="chip" data-q="Does ApexCloud train AI models on customer documents?">Model training policy</button>
+            </div>
+
+            <div class="question-bar">
+              <input
+                id="questionInput"
+                name="question"
+                type="text"
+                placeholder="Ask a question strictly answered from the indexed PDF/text documents..."
+                required
+              />
+              <button type="submit" class="btn-solid" id="askBtn">Ask Documents</button>
+            </div>
+          </form>
+
+          <div id="qaError" class="notice notice-error hidden"></div>
+
+          <div id="answerSheet" class="answer-sheet">
+            <div class="answer-placeholder">
+              Ask a question above to retrieve the top matching chunks from FAISS and generate a cited answer.
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Floating API Keys Dock -->
+  <div class="floating-keys-dock" id="floatingKeysDock">
+    <div id="floatingKeysPopover" class="floating-popover hidden" role="dialog" aria-label="API Key Settings">
+      <div class="popover-head">
+        <div>
+          <h3>API Keys (<code>Task 2/.env</code>)</h3>
+          <p>Optional: switch from offline FAISS RAG to Gemini or OpenAI.</p>
+        </div>
+        <button type="button" class="btn-outline btn-xs" id="closeKeysPopover">Close</button>
+      </div>
+
+      <div class="key-status-row">
+        <span><i id="gemDot" class="dot {% if provider_status.gemini %}dot-on{% endif %}"></i> Gemini: <strong id="gemLabel">{{ "Configured" if provider_status.gemini else "Not Set" }}</strong></span>
+        <span><i id="oaiDot" class="dot {% if provider_status.openai %}dot-on{% endif %}"></i> OpenAI: <strong id="oaiLabel">{{ "Configured" if provider_status.openai else "Not Set" }}</strong></span>
+      </div>
+
+      <div class="popover-fields">
+        <div class="field">
+          <label for="floatGeminiKey">GEMINI_API_KEY</label>
+          <input id="floatGeminiKey" type="password" autocomplete="off" placeholder="AIza... (leave blank to clear)" />
+        </div>
+        <div class="field">
+          <label for="floatOpenaiKey">OPENAI_API_KEY</label>
+          <input id="floatOpenaiKey" type="password" autocomplete="off" placeholder="sk-... (leave blank to clear)" />
+        </div>
+        <button type="button" class="btn-solid full-btn" id="saveFloatingKeysBtn">Save Keys to .env</button>
+        <p id="floatSaveMsg" class="float-msg hidden"></p>
+      </div>
+    </div>
+
+    <button type="button" class="floating-pill" id="floatingKeysBtn" aria-expanded="false">
+      <span id="pillDot" class="dot {% if provider_status.gemini or provider_status.openai %}dot-on{% endif %}"></span>
+      <span>API Keys · Gemini / OpenAI</span>
+    </button>
+  </div>
+
+  <script>
+    const API_BASE = {{ (root_path | default('')) | tojson }};
+    const DEFAULT_MODELS = {{ default_models | tojson }};
+
+    const fileInput = document.getElementById("fileInput");
+    const selectedFilesText = document.getElementById("selectedFilesText");
+    const ingestForm = document.getElementById("ingestForm");
+    const ingestBtn = document.getElementById("ingestBtn");
+    const ingestStatus = document.getElementById("ingestStatus");
+    const indexedDocList = document.getElementById("indexedDocList");
+    const statDocs = document.getElementById("statDocs");
+    const statChunks = document.getElementById("statChunks");
+    const statDim = document.getElementById("statDim");
+
+    const toggleChunksBtn = document.getElementById("toggleChunksBtn");
+    const chunksDrawer = document.getElementById("chunksDrawer");
+    const chunksList = document.getElementById("chunksList");
+
+    const providerSelect = document.getElementById("providerSelect");
+    const modelInput = document.getElementById("modelInput");
+    const activeProviderLabel = document.getElementById("activeProviderLabel");
+    const askForm = document.getElementById("askForm");
+    const questionInput = document.getElementById("questionInput");
+    const askBtn = document.getElementById("askBtn");
+    const qaError = document.getElementById("qaError");
+    const answerSheet = document.getElementById("answerSheet");
+
+    const floatingKeysBtn = document.getElementById("floatingKeysBtn");
+    const floatingKeysPopover = document.getElementById("floatingKeysPopover");
+    const closeKeysPopover = document.getElementById("closeKeysPopover");
+    const saveFloatingKeysBtn = document.getElementById("saveFloatingKeysBtn");
+    const floatGeminiKey = document.getElementById("floatGeminiKey");
+    const floatOpenaiKey = document.getElementById("floatOpenaiKey");
+    const floatSaveMsg = document.getElementById("floatSaveMsg");
+    const gemDot = document.getElementById("gemDot");
+    const oaiDot = document.getElementById("oaiDot");
+    const pillDot = document.getElementById("pillDot");
+    const gemLabel = document.getElementById("gemLabel");
+    const oaiLabel = document.getElementById("oaiLabel");
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateStatsUI(stats, chunksPreview) {
+      statDocs.textContent = stats.document_count ?? 0;
+      statChunks.textContent = stats.chunk_count ?? 0;
+      statDim.textContent = stats.dimension ?? 0;
+
+      if (stats.documents && stats.documents.length > 0) {
+        indexedDocList.innerHTML = stats.documents
+          .map(
+            (d) => `
+            <li>
+              <span class="doc-name">${escapeHtml(d.source)}</span>
+              <span class="doc-pages">Pages: ${escapeHtml((d.pages_indexed || []).join(", "))}</span>
+            </li>`
+          )
+          .join("");
+      } else {
+        indexedDocList.innerHTML = `<li class="empty-li">No documents indexed yet.</li>`;
+      }
+
+      if (Array.isArray(chunksPreview)) {
+        chunksList.innerHTML = chunksPreview.length
+          ? chunksPreview
+              .map(
+                (c) => `
+                <div class="chunk-item">
+                  <div class="chunk-meta">${escapeHtml(c.chunk_id)} · Page ${escapeHtml(c.page)}</div>
+                  <div class="chunk-body">${escapeHtml(c.content)}</div>
+                </div>`
+              )
+              .join("")
+          : `<div class="empty-li">No chunks in vector store.</div>`;
+      }
+    }
+
+    async function refreshStats() {
+      const resp = await fetch(`${API_BASE}/api/stats`);
+      if (resp.ok) {
+        const data = await resp.json();
+        updateStatsUI(data.index_stats, data.chunks_preview);
+      }
+    }
+
+    toggleChunksBtn.addEventListener("click", async () => {
+      chunksDrawer.classList.toggle("hidden");
+      if (!chunksDrawer.classList.contains("hidden")) {
+        await refreshStats();
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      const files = Array.from(fileInput.files || []);
+      selectedFilesText.textContent = files.length
+        ? `${files.length} file(s) selected: ${files.map((f) => f.name).join(", ")}`
+        : "Click to select one or more custom documents";
+    });
+
+    ingestForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      ingestStatus.classList.add("hidden");
+      if (!fileInput.files || fileInput.files.length === 0) {
+        ingestStatus.textContent = "Select at least one PDF, DOCX, TXT, or MD file first.";
+        ingestStatus.classList.remove("hidden");
+        return;
+      }
+      ingestBtn.disabled = true;
+      ingestBtn.textContent = "Indexing...";
+      try {
+        const fd = new FormData(ingestForm);
+        fd.set("replace_existing", document.getElementById("replaceExisting").checked ? "true" : "false");
+        const resp = await fetch(`${API_BASE}/api/ingest`, { method: "POST", body: fd });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Ingestion failed.");
+        updateStatsUI(payload.index_stats, payload.chunks_preview);
+        ingestStatus.textContent = `Indexed ${payload.index_stats.added_chunks} chunk(s) across ${payload.index_stats.pages_loaded} page(s) into FAISS.`;
+        ingestStatus.classList.remove("hidden");
+        fileInput.value = "";
+        selectedFilesText.textContent = "Click to select one or more custom documents";
+      } catch (err) {
+        ingestStatus.textContent = err.message;
+        ingestStatus.classList.remove("hidden");
+      } finally {
+        ingestBtn.disabled = false;
+        ingestBtn.textContent = "Index Uploaded Files";
+      }
+    });
+
+    async function loadSample(sampleName) {
+      ingestStatus.classList.add("hidden");
+      const resp = await fetch(`${API_BASE}/api/ingest-sample`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sample_name: sampleName,
+          chunk_size: Number(document.getElementById("chunkSize").value || 500),
+          chunk_overlap: Number(document.getElementById("chunkOverlap").value || 100),
+          replace_existing: document.getElementById("replaceExisting").checked,
+        }),
+      });
+      const payload = await resp.json();
+      if (!resp.ok) {
+        ingestStatus.textContent = payload.detail || "Failed to load sample.";
+        ingestStatus.classList.remove("hidden");
+        return;
+      }
+      updateStatsUI(payload.index_stats, payload.chunks_preview);
+      ingestStatus.textContent = `Loaded ${payload.sample_loaded} (${payload.index_stats.added_chunks} chunks indexed).`;
+      ingestStatus.classList.remove("hidden");
+    }
+
+    document.getElementById("loadSlaPdfBtn").addEventListener("click", () => loadSample("sla_pdf"));
+    document.getElementById("loadFaqBtn").addEventListener("click", () => loadSample("billing_faq"));
+
+    document.getElementById("clearIndexBtn").addEventListener("click", async () => {
+      const resp = await fetch(`${API_BASE}/api/clear`, { method: "POST" });
+      const payload = await resp.json();
+      updateStatsUI(payload.index_stats, payload.chunks_preview);
+      ingestStatus.textContent = "Cleared FAISS vector index.";
+      ingestStatus.classList.remove("hidden");
+    });
+
+    providerSelect.addEventListener("change", () => {
+      const p = providerSelect.value;
+      modelInput.value = DEFAULT_MODELS[p] || "";
+      activeProviderLabel.textContent = p;
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        questionInput.value = chip.dataset.q;
+        askForm.requestSubmit();
+      });
+    });
+
+    askForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      qaError.classList.add("hidden");
+      askBtn.disabled = true;
+      askBtn.textContent = "Searching FAISS...";
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/ask`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question: questionInput.value,
+            provider: providerSelect.value,
+            model: modelInput.value,
+            top_k: Number(document.getElementById("topK").value || 4),
+          }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Question failed.");
+
+        const citationCards = (payload.citations || [])
+          .map(
+            (c, idx) => `
+            <article class="citation-card">
+              <header class="citation-head">
+                <span class="citation-title">[${idx + 1}] ${escapeHtml(c.source)} · Page ${escapeHtml(c.page)}</span>
+                <span class="citation-meta">${escapeHtml(c.chunk_id)} · cosine=${escapeHtml(c.score)}</span>
+              </header>
+              <p class="citation-excerpt">${escapeHtml(c.excerpt)}</p>
+            </article>`
+          )
+          .join("");
+
+        answerSheet.innerHTML = `
+          <div class="answer-meta">
+            <span>Mode: <strong>${escapeHtml(payload.provider)}</strong> (${escapeHtml(payload.model)})</span>
+            <span>Embeddings: <strong>${escapeHtml(payload.embedding_backend)}</strong></span>
+            <span>Latency: <strong>${escapeHtml(payload.elapsed_ms)} ms</strong></span>
+          </div>
+          <div class="answer-question">${escapeHtml(payload.question)}</div>
+          <div class="answer-body">${escapeHtml(payload.answer)}</div>
+          <div class="citations-section">
+            <h3>Retrieved Source Passages (${(payload.citations || []).length})</h3>
+            <div class="citations-grid">${citationCards}</div>
+          </div>
+          <details class="prompt-details">
+            <summary>Inspect LangChain RetrievalQA Prompt</summary>
+            <pre class="prompt-pre">${escapeHtml(payload.prompt_used)}</pre>
+          </details>
+        `;
+      } catch (err) {
+        qaError.textContent = err.message;
+        qaError.classList.remove("hidden");
+      } finally {
+        askBtn.disabled = false;
+        askBtn.textContent = "Ask Documents";
+      }
+    });
+
+    // Floating Keys Dock logic
+    floatingKeysBtn.addEventListener("click", () => {
+      const willOpen = floatingKeysPopover.classList.contains("hidden");
+      floatingKeysPopover.classList.toggle("hidden");
+      floatingKeysBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+
+    closeKeysPopover.addEventListener("click", () => {
+      floatingKeysPopover.classList.add("hidden");
+      floatingKeysBtn.setAttribute("aria-expanded", "false");
+    });
+
+    saveFloatingKeysBtn.addEventListener("click", async () => {
+      saveFloatingKeysBtn.disabled = true;
+      floatSaveMsg.classList.add("hidden");
+      try {
+        const resp = await fetch(`${API_BASE}/api/config/keys`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gemini_api_key: floatGeminiKey.value,
+            openai_api_key: floatOpenaiKey.value,
+          }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Failed to save keys.");
+
+        const st = payload.providers_configured;
+        gemDot.classList.toggle("dot-on", Boolean(st.gemini));
+        oaiDot.classList.toggle("dot-on", Boolean(st.openai));
+        pillDot.classList.toggle("dot-on", Boolean(st.gemini || st.openai));
+        gemLabel.textContent = st.gemini ? "Configured" : "Not Set";
+        oaiLabel.textContent = st.openai ? "Configured" : "Not Set";
+
+        if (payload.recommended_provider) {
+          providerSelect.value = payload.recommended_provider;
+          modelInput.value = DEFAULT_MODELS[payload.recommended_provider] || "";
+          activeProviderLabel.textContent = payload.recommended_provider;
+        }
+        floatSaveMsg.textContent = "Saved to Task 2/.env";
+        floatSaveMsg.classList.remove("hidden");
+      } catch (err) {
+        floatSaveMsg.textContent = err.message;
+        floatSaveMsg.classList.remove("hidden");
+      } finally {
+        saveFloatingKeysBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

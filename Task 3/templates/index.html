@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Tool Autonomous AI Agent — ReAct Workbench</title>
+  <link rel="stylesheet" href="{{ root_path | default('') }}/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <span class="kicker">Datheon Internship · Task 3 · LangChain Multi-Tool Agent</span>
+        <h1>Autonomous ReAct Agent Workbench</h1>
+        <p class="lead">
+          Autonomous tool selection across real-time web search, safe Python math evaluation, and sandboxed local file reading.
+        </p>
+      </div>
+      <div class="telemetry-bar">
+        <div class="tel-item">
+          <span class="tel-label">Bound Tools</span>
+          <strong>{{ tool_specs | length }}</strong>
+        </div>
+        <div class="tel-item">
+          <span class="tel-label">Workspace Files</span>
+          <strong id="fileCountStat">{{ workspace_files | length }}</strong>
+        </div>
+        <div class="tel-item">
+          <span class="tel-label">Last Latency</span>
+          <strong id="latencyStat">—</strong>
+        </div>
+      </div>
+    </header>
+
+    <div class="grid-layout">
+      <!-- Left Rail: Bound LangChain Tools + Workspace Files -->
+      <aside class="rail">
+        <section class="card">
+          <div class="card-head">
+            <h2>Bound LangChain Tools</h2>
+            <span class="pill-tag">ReAct Loop</span>
+          </div>
+          <div class="tool-stack" id="toolCards">
+            {% for t in tool_specs %}
+            <div class="tool-card" data-tool="{{ t.name }}">
+              <div class="tool-card-top">
+                <code>{{ t.name }}</code>
+                <span class="tool-state">Ready</span>
+              </div>
+              <p>{{ t.description }}</p>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Workspace Files</h2>
+            <label for="uploadWorkspaceFile" class="btn-outline btn-xs file-btn">Upload File</label>
+            <input id="uploadWorkspaceFile" type="file" accept=".txt,.csv,.json,.md,.pdf" hidden />
+          </div>
+          <p class="helper-note">Click a file below to inspect its contents in the preview drawer.</p>
+          <ul id="workspaceFileList" class="file-list">
+            {% for f in workspace_files %}
+            <li>
+              <button type="button" class="file-link" data-filename="{{ f.name }}">
+                <span>{{ f.name }}</span>
+                <span class="file-size">{{ f.size_bytes }} B</span>
+              </button>
+            </li>
+            {% endfor %}
+          </ul>
+          <div id="filePreviewBox" class="file-preview hidden">
+            <div class="preview-head">
+              <strong id="previewFileName"></strong>
+              <button type="button" id="closePreviewBtn" class="btn-outline btn-xs">Close</button>
+            </div>
+            <pre id="previewFileContent"></pre>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main Column: Query Console + Reasoning Chain -->
+      <main class="console-col">
+        <section class="card">
+          <div class="card-head">
+            <h2>Compound Research Console</h2>
+            <span class="pill-tag" id="activeModeTag">{{ default_provider }}</span>
+          </div>
+
+          <form id="agentForm" class="agent-form">
+            <div class="controls-row">
+              <div class="field">
+                <label for="providerSelect">Agent Reasoning Engine</label>
+                <select id="providerSelect" name="provider">
+                  <option value="local" {% if default_provider == "local" %}selected{% endif %}>Autonomous ReAct Planner (Offline + Live DuckDuckGo)</option>
+                  <option value="gemini" {% if default_provider == "gemini" %}selected{% endif %}>Google Gemini ReAct Agent (google-generativeai)</option>
+                  <option value="openai" {% if default_provider == "openai" %}selected{% endif %}>OpenAI ReAct Agent (Chat Completions)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="modelInput">Model / Planner</label>
+                <input id="modelInput" name="model" type="text" value="{{ default_models[default_provider] }}" />
+              </div>
+              <div class="field">
+                <label for="maxStepsInput">Max Steps</label>
+                <input id="maxStepsInput" name="max_steps" type="number" min="1" max="10" value="6" />
+              </div>
+            </div>
+
+            <div class="chips-block">
+              <span class="chips-label">Compound Multi-Tool Presets:</span>
+              <div class="chips-row">
+                <button
+                  type="button"
+                  class="chip"
+                  data-q="Read project_budget.json, calculate the remaining budget percentage using the Python calculator, and search DuckDuckGo for LangChain official documentation."
+                >
+                  Budget JSON + Math % + Web Search
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  data-q="Read q4_sales_report.csv, compute total net Q4 revenue after discounts, and search DuckDuckGo for Python 3.12 release highlights."
+                >
+                  Sales CSV + Net Revenue + Web Search
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  data-q="Read vendor_pricing_notes.txt and calculate the discounted annual cost for 12 engineers."
+                >
+                  Pricing Memo + Annual Cost Math
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  data-q="Evaluate sqrt(144) + round(28500 * 0.18, 2) and search DuckDuckGo for DuckDuckGo search engine overview."
+                >
+                  Scientific Math + Live Search
+                </button>
+              </div>
+            </div>
+
+            <div class="query-box">
+              <textarea
+                id="queryInput"
+                name="query"
+                rows="3"
+                placeholder="Enter a compound research query combining local files, math calculations, and real-time web search..."
+                required
+              >Read project_budget.json, calculate the remaining budget percentage using the Python calculator, and search DuckDuckGo for LangChain official documentation.</textarea>
+              <div class="query-actions">
+                <button type="submit" class="btn-solid" id="runAgentBtn">Run Autonomous Agent</button>
+                <button type="button" class="btn-outline" id="clearTraceBtn">Reset Output</button>
+              </div>
+            </div>
+          </form>
+
+          <div id="agentError" class="error-banner hidden"></div>
+        </section>
+
+        <section class="card trace-card">
+          <div class="card-head">
+            <h2>Execution Trace (Thought → Action → Observation → Final Answer)</h2>
+            <span id="toolsUsedSummary" class="tools-summary">Idle</span>
+          </div>
+
+          <div id="traceContainer" class="trace-container">
+            <div class="empty-trace">
+              Submit a compound query above to watch the agent autonomously select tools, inspect observations, and synthesize a final answer.
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Floating API Keys Dock -->
+  <div class="floating-dock">
+    <div id="keysPopover" class="keys-popover hidden" role="dialog" aria-label="Configure Agent API Keys">
+      <div class="popover-head">
+        <div>
+          <h3>API Keys (<code>Task 3/.env</code>)</h3>
+          <p>Configure Gemini, OpenAI, or optional Tavily search keys.</p>
+        </div>
+        <button type="button" class="btn-outline btn-xs" id="closeKeysBtn">Close</button>
+      </div>
+      <div class="key-badges">
+        <span><i id="gemDot" class="dot {% if provider_status.gemini %}dot-on{% endif %}"></i>Gemini: <strong id="gemText">{{ "Configured" if provider_status.gemini else "Not Set" }}</strong></span>
+        <span><i id="oaiDot" class="dot {% if provider_status.openai %}dot-on{% endif %}"></i>OpenAI: <strong id="oaiText">{{ "Configured" if provider_status.openai else "Not Set" }}</strong></span>
+        <span><i id="tavDot" class="dot {% if provider_status.tavily %}dot-on{% endif %}"></i>Tavily: <strong id="tavText">{{ "Configured" if provider_status.tavily else "DuckDuckGo" }}</strong></span>
+      </div>
+      <div class="popover-form">
+        <div class="field">
+          <label for="gemKeyInput">GEMINI_API_KEY</label>
+          <input id="gemKeyInput" type="password" autocomplete="off" placeholder="AIza..." />
+        </div>
+        <div class="field">
+          <label for="oaiKeyInput">OPENAI_API_KEY</label>
+          <input id="oaiKeyInput" type="password" autocomplete="off" placeholder="sk-..." />
+        </div>
+        <div class="field">
+          <label for="tavKeyInput">TAVILY_API_KEY (optional)</label>
+          <input id="tavKeyInput" type="password" autocomplete="off" placeholder="tvly-... (uses DuckDuckGo if blank)" />
+        </div>
+        <button type="button" class="btn-solid full-width" id="saveKeysBtn">Save Keys to .env</button>
+        <p id="keysSaveMsg" class="keys-msg hidden"></p>
+      </div>
+    </div>
+
+    <button type="button" class="floating-pill" id="floatingKeysBtn" aria-expanded="false">
+      <span id="dockDot" class="dot {% if provider_status.gemini or provider_status.openai %}dot-on{% endif %}"></span>
+      <span>API Keys · Gemini / OpenAI / Tavily</span>
+    </button>
+  </div>
+
+  <script>
+    const API_BASE = {{ (root_path | default('')) | tojson }};
+    const DEFAULT_MODELS = {{ default_models | tojson }};
+
+    const providerSelect = document.getElementById("providerSelect");
+    const modelInput = document.getElementById("modelInput");
+    const activeModeTag = document.getElementById("activeModeTag");
+    const agentForm = document.getElementById("agentForm");
+    const queryInput = document.getElementById("queryInput");
+    const runAgentBtn = document.getElementById("runAgentBtn");
+    const clearTraceBtn = document.getElementById("clearTraceBtn");
+    const agentError = document.getElementById("agentError");
+    const traceContainer = document.getElementById("traceContainer");
+    const toolsUsedSummary = document.getElementById("toolsUsedSummary");
+    const latencyStat = document.getElementById("latencyStat");
+    const fileCountStat = document.getElementById("fileCountStat");
+
+    const workspaceFileList = document.getElementById("workspaceFileList");
+    const uploadWorkspaceFile = document.getElementById("uploadWorkspaceFile");
+    const filePreviewBox = document.getElementById("filePreviewBox");
+    const previewFileName = document.getElementById("previewFileName");
+    const previewFileContent = document.getElementById("previewFileContent");
+    const closePreviewBtn = document.getElementById("closePreviewBtn");
+
+    const floatingKeysBtn = document.getElementById("floatingKeysBtn");
+    const keysPopover = document.getElementById("keysPopover");
+    const closeKeysBtn = document.getElementById("closeKeysBtn");
+    const saveKeysBtn = document.getElementById("saveKeysBtn");
+    const keysSaveMsg = document.getElementById("keysSaveMsg");
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function prettyObservation(obs) {
+      try {
+        return JSON.stringify(JSON.parse(obs), null, 2);
+      } catch {
+        return obs;
+      }
+    }
+
+    function highlightTools(usedTools) {
+      document.querySelectorAll(".tool-card").forEach((card) => {
+        const name = card.dataset.tool;
+        const used = usedTools.includes(name);
+        card.classList.toggle("tool-active", used);
+        card.querySelector(".tool-state").textContent = used ? "Invoked" : "Ready";
+      });
+    }
+
+    providerSelect.addEventListener("change", () => {
+      const p = providerSelect.value;
+      modelInput.value = DEFAULT_MODELS[p] || "";
+      activeModeTag.textContent = p;
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        queryInput.value = chip.dataset.q;
+        agentForm.requestSubmit();
+      });
+    });
+
+    clearTraceBtn.addEventListener("click", () => {
+      agentError.classList.add("hidden");
+      highlightTools([]);
+      toolsUsedSummary.textContent = "Idle";
+      latencyStat.textContent = "—";
+      traceContainer.innerHTML = `<div class="empty-trace">Submit a compound query above to watch the agent autonomously select tools, inspect observations, and synthesize a final answer.</div>`;
+    });
+
+    function bindFileLinks() {
+      document.querySelectorAll(".file-link").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const fname = btn.dataset.filename;
+          const resp = await fetch(`${API_BASE}/api/files/${encodeURIComponent(fname)}`);
+          if (!resp.ok) return;
+          const data = await resp.json();
+          previewFileName.textContent = data.filename;
+          previewFileContent.textContent = data.content;
+          filePreviewBox.classList.remove("hidden");
+        });
+      });
+    }
+
+    bindFileLinks();
+
+    closePreviewBtn.addEventListener("click", () => {
+      filePreviewBox.classList.add("hidden");
+    });
+
+    uploadWorkspaceFile.addEventListener("change", async () => {
+      const file = uploadWorkspaceFile.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      const resp = await fetch(`${API_BASE}/api/files`, { method: "POST", body: fd });
+      if (resp.ok) {
+        const payload = await resp.json();
+        fileCountStat.textContent = payload.files.length;
+        workspaceFileList.innerHTML = payload.files
+          .map(
+            (f) => `
+            <li>
+              <button type="button" class="file-link" data-filename="${escapeHtml(f.name)}">
+                <span>${escapeHtml(f.name)}</span>
+                <span class="file-size">${escapeHtml(f.size_bytes)} B</span>
+              </button>
+            </li>`
+          )
+          .join("");
+        bindFileLinks();
+      }
+      uploadWorkspaceFile.value = "";
+    });
+
+    agentForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      agentError.classList.add("hidden");
+      runAgentBtn.disabled = true;
+      runAgentBtn.textContent = "Running Agent Loop...";
+      toolsUsedSummary.textContent = "Executing...";
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/run`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: queryInput.value,
+            provider: providerSelect.value,
+            model: modelInput.value,
+            max_steps: Number(document.getElementById("maxStepsInput").value || 6),
+          }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Agent execution failed.");
+
+        highlightTools(payload.tools_used || []);
+        latencyStat.textContent = `${payload.elapsed_ms} ms`;
+        toolsUsedSummary.textContent =
+          (payload.tools_used || []).length > 0
+            ? `Tools Invoked: ${payload.tools_used.join(", ")}`
+            : "Completed";
+
+        const stepsHtml = (payload.steps || [])
+          .map(
+            (s) => `
+            <article class="step-card">
+              <header class="step-head">
+                <span class="step-badge">Step ${escapeHtml(s.step_number)}</span>
+                <code class="step-action">${escapeHtml(s.action)}</code>
+              </header>
+              <div class="step-row">
+                <span class="step-label">Thought</span>
+                <p>${escapeHtml(s.thought)}</p>
+              </div>
+              <div class="step-row">
+                <span class="step-label">Action Input</span>
+                <code class="input-code">${escapeHtml(s.action_input)}</code>
+              </div>
+              <div class="step-row">
+                <span class="step-label">Observation</span>
+                <pre class="obs-pre">${escapeHtml(prettyObservation(s.observation))}</pre>
+              </div>
+            </article>`
+          )
+          .join("");
+
+        traceContainer.innerHTML = `
+          <div class="steps-timeline">${stepsHtml}</div>
+          <section class="final-answer-box">
+            <div class="final-head">
+              <strong>Final Answer</strong>
+              <span>${escapeHtml(payload.provider)} · ${escapeHtml(payload.model)} · ${escapeHtml(payload.elapsed_ms)} ms</span>
+            </div>
+            <div class="final-body">${escapeHtml(payload.final_answer)}</div>
+          </section>
+        `;
+      } catch (err) {
+        toolsUsedSummary.textContent = "Error";
+        agentError.textContent = err.message;
+        agentError.classList.remove("hidden");
+      } finally {
+        runAgentBtn.disabled = false;
+        runAgentBtn.textContent = "Run Autonomous Agent";
+      }
+    });
+
+    floatingKeysBtn.addEventListener("click", () => {
+      const opening = keysPopover.classList.contains("hidden");
+      keysPopover.classList.toggle("hidden");
+      floatingKeysBtn.setAttribute("aria-expanded", opening ? "true" : "false");
+    });
+
+    closeKeysBtn.addEventListener("click", () => {
+      keysPopover.classList.add("hidden");
+      floatingKeysBtn.setAttribute("aria-expanded", "false");
+    });
+
+    saveKeysBtn.addEventListener("click", async () => {
+      saveKeysBtn.disabled = true;
+      keysSaveMsg.classList.add("hidden");
+      try {
+        const resp = await fetch(`${API_BASE}/api/config/keys`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gemini_api_key: document.getElementById("gemKeyInput").value,
+            openai_api_key: document.getElementById("oaiKeyInput").value,
+            tavily_api_key: document.getElementById("tavKeyInput").value,
+          }),
+        });
+        const payload = await resp.json();
+        if (!resp.ok) throw new Error(payload.detail || "Failed to save keys.");
+
+        const st = payload.providers_configured;
+        document.getElementById("gemDot").classList.toggle("dot-on", Boolean(st.gemini));
+        document.getElementById("oaiDot").classList.toggle("dot-on", Boolean(st.openai));
+        document.getElementById("tavDot").classList.toggle("dot-on", Boolean(st.tavily));
+        document.getElementById("dockDot").classList.toggle("dot-on", Boolean(st.gemini || st.openai));
+
+        document.getElementById("gemText").textContent = st.gemini ? "Configured" : "Not Set";
+        document.getElementById("oaiText").textContent = st.openai ? "Configured" : "Not Set";
+        document.getElementById("tavText").textContent = st.tavily ? "Configured" : "DuckDuckGo";
+
+        if (payload.recommended_provider) {
+          providerSelect.value = payload.recommended_provider;
+          modelInput.value = DEFAULT_MODELS[payload.recommended_provider] || "";
+          activeModeTag.textContent = payload.recommended_provider;
+        }
+        keysSaveMsg.textContent = "Saved keys to Task 3/.env";
+        keysSaveMsg.classList.remove("hidden");
+      } catch (err) {
+        keysSaveMsg.textContent = err.message;
+        keysSaveMsg.classList.remove("hidden");
+      } finally {
+        saveKeysBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
